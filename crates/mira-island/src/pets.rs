@@ -45,12 +45,14 @@ pub enum Animal {
     Penguin,
     Bear,
     Otter,
+    /// Claude Code's mascot, from the sticker.
+    Clawd,
 }
 
 impl Animal {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Capybara, Self::Fox, Self::Owl, Self::Cat, Self::Dog, Self::Panda, Self::Pig, Self::RedPanda, Self::Penguin,
-        Self::Bear, Self::Otter,
+        Self::Bear, Self::Otter, Self::Clawd,
     ];
 
     pub fn name(self) -> &'static str {
@@ -66,6 +68,7 @@ impl Animal {
             Self::Penguin => "Penguin",
             Self::Bear => "Bear",
             Self::Otter => "Otter",
+            Self::Clawd => "Clawd",
         }
     }
 
@@ -83,6 +86,7 @@ impl Animal {
             Self::Penguin => "Dressed for every occasion",
             Self::Bear => "Would do anything for honey",
             Self::Otter => "Goes nowhere without its shell",
+            Self::Clawd => "Happiest with a task to chew on",
         }
     }
 
@@ -100,6 +104,7 @@ impl Animal {
             Self::Penguin => (0.4, 0.8, 1.0),
             Self::Bear => (1.0, 0.76, 0.25),
             Self::Otter => (0.25, 0.58, 0.88),
+            Self::Clawd => (0.85, 0.47, 0.34),
         }
     }
 
@@ -125,6 +130,9 @@ impl Animal {
     /// Where something small sits down on it: on the nose of the capybara, which
     /// has its orange on the head, and on the heads of the others.
     pub fn top(self) -> (i32, i32) {
+        if self == Self::Clawd {
+            return (9, 3);
+        }
         match look(self) {
             None => (13, 2),
             Some(look) if look.tail.is_some() => (4, 1),
@@ -133,6 +141,12 @@ impl Animal {
     }
 
     pub fn draw(self, pose: &Pose, air: &[Air]) -> Drawing {
+        if self == Self::Clawd {
+            let mut g = clawd(pose);
+            (0..pose.roll.rem_euclid(4)).for_each(|_| g.roll());
+            air.iter().for_each(|a| a.draw(&mut g, Side::Middle));
+            return g.done();
+        }
         // The capybara is drawn going right. The others go left, so that their
         // tails are behind them.
         let way = if self == Self::Capybara { 1 } else { -1 };
@@ -1019,10 +1033,62 @@ const TOP: Part = &[".cccccccccc."];
 const PALE: Part = &["wwwwwwwwwwww"];
 const CHIN: Part = &[".wwwwwwwwww."];
 
+/// The sticker on the grid: a block with two eyes, an arm at each side and four
+/// legs, with a white border round it.
+fn clawd(pose: &Pose) -> Grid {
+    const BODY: Ink = 0xda7756;
+    const EYE: Ink = 0x000000;
+    let mut g = Grid::new(&[]);
+    let mut dots = vec![];
+    let mut block = |x: i32, y: i32, wide: i32, high: i32, ink: Ink| {
+        for j in y..y + high {
+            dots.extend((x..x + wide).map(|i| ((i, j), ink)));
+        }
+    };
+    // Lying, it rests on its belly. Squashed, its legs are shorter.
+    let legs = if pose.lying { 0 } else { (3 + pose.tall - (pose.dy > 0 || pose.sad) as i32).clamp(1, 3) };
+    let x = 2 + pose.dx.clamp(-1, 1);
+    let y = 16 - 9 - legs - pose.up.clamp(0, 3) - (pose.lying && pose.breath > 0) as i32;
+    block(x + 2, y, 11, 9, BODY);
+    for (paw, at, side) in [(pose.left, x, -1), (pose.right, x + 13, 1)] {
+        let high = match paw {
+            Paw::Up | Paw::Wave => y + 1,
+            Paw::Cheek => y + 4,
+            Paw::Down | Paw::Out => y + 3,
+        };
+        block(at, high, 2, 3, BODY);
+    }
+    for (n, leg) in [2, 4, 10, 12].into_iter().enumerate() {
+        // Walking and tapping lift two legs of one side.
+        let lifted = (pose.foot < 0 && n < 2) || (pose.foot > 0 && n >= 2);
+        block(x + leg, y + 9, 1, legs - lifted as i32, BODY);
+    }
+    if pose.face < 9 {
+        let shut = matches!(pose.eye, Eye::Half | Eye::Shut | Eye::Happy | Eye::Tight);
+        let aside = (pose.look + pose.face).clamp(-1, 1);
+        for eye in [3, 11] {
+            block(x + eye + aside, y + 3 + shut as i32, 1, if shut { 1 } else { 2 }, EYE);
+        }
+    }
+    for &(at, _) in &dots {
+        for near in beside(at) {
+            if let Some(i) = place(near) {
+                g.dots[i] = Some(WHITE);
+            }
+        }
+    }
+    for (at, ink) in dots {
+        if let Some(i) = place(at) {
+            g.dots[i] = Some(ink);
+        }
+    }
+    g
+}
+
 /// All but the capybara, which is seen from the side.
 fn look(animal: Animal) -> Option<Look> {
     Some(match animal {
-        Animal::Capybara => return None,
+        Animal::Capybara | Animal::Clawd => return None,
         Animal::Fox => Look {
             inks: &[('c', 0xff9a45), ('w', 0xfff3e0), ('i', 0xffd3b0), ('d', 0x8a4b30)],
             face: [TOP, FULL, FULL, FULL, &["wwccccccccww"], PALE, PALE, CHIN],

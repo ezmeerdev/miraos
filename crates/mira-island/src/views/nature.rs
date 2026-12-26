@@ -9,6 +9,12 @@ fn habit(animal: Animal) -> Vec<Step> {
     let mut p = Play::new(0, 0);
     let mut add = |time, pose| p.add(time, pose, vec![]);
     match animal {
+        // Looks about and taps its feet.
+        Animal::Clawd => {
+            for (time, look, foot) in [(30, -1, 0), (30, 1, 0), (12, 0, -1), (12, 0, 1), (12, 0, -1), (12, 0, 1)] {
+                add(time, Pose { look, foot, ..CALM });
+            }
+        }
         // Nothing can hurry it, whatever its orange does.
         Animal::Capybara => {
             add(50, Pose { eye: Eye::Half, ..CALM });
@@ -168,6 +174,7 @@ pub fn glad(animal: Animal) -> Vec<Step> {
         let (odd, sway) = (i % 2, [-1, 0, 1, 0][i as usize % 4]);
         let mut air = hearts(i);
         let pose = match animal {
+            Animal::Clawd => Pose { dx: sway, up: odd, left: if odd == 0 { Paw::Up } else { Paw::Down }, right: if odd == 1 { Paw::Up } else { Paw::Down }, ..glad },
             // It only shuts its eyes. Its orange jumps for it.
             Animal::Capybara => {
                 let hop = [0, 1, 2, 2, 1, 0][i as usize % 6];
@@ -250,6 +257,12 @@ pub fn asleep(animal: Animal) -> Vec<Step> {
         }
     };
     match animal {
+        // Settles on its belly.
+        Animal::Clawd => {
+            p.add(24, lies, vec![]);
+            p.add(24, Pose { breath: 1, ..lies }, vec![]);
+            sleeps(&mut p, lies, (15, 4), &[]);
+        }
         // A friend sleeps on its back.
         Animal::Capybara => {
             p.add(24, lies, vec![]);
@@ -352,6 +365,7 @@ pub fn dance(animal: Animal) -> Vec<Step> {
         let mut air = vec![Air::Note(RIGHT[step].0, RIGHT[step].1, n / 8)];
         air.extend(step.checked_sub(2).map(|i| Air::Note(LEFT[i].0, LEFT[i].1, n / 8 + 1)));
         let pose = match animal {
+            Animal::Clawd => Pose { dx: sway, foot: sway, up: odd, left: if sway < 0 { Paw::Up } else { Paw::Down }, right: if sway > 0 { Paw::Up } else { Paw::Down }, ..glad },
             // It nods. Its orange dances.
             Animal::Capybara => Pose { dy: odd, hop: [0, 1, 2, 1][n % 4], tilt: side, foot: if odd == 1 { side } else { 0 }, ..glad },
             // The twist, with its tail to and fro.
@@ -412,6 +426,7 @@ pub fn cheer(animal: Animal) -> Vec<Step> {
             air.push(Air::Spark(x, y, (n % 6 - 2).min(2)));
         }
         let pose = match animal {
+            Animal::Clawd => Pose { up, tall: down, foot: sway, ..arms },
             // It throws its orange up and catches it.
             Animal::Capybara => Pose { hop: [0, 2, 3, 4, 3, 2][n % 6], tilt: sway, up: (n % 6 == 0) as i32, tall: -((n % 6 == 1) as i32), ..glad },
             // Heels over head at the top of its jump.
@@ -482,6 +497,14 @@ pub fn sulk(animal: Animal) -> Vec<Step> {
         drops.map(|(x, down)| Air::Front(&pets::DROP, x, y + down)).collect::<Vec<_>>()
     };
     match animal {
+        // Sinks down and sighs.
+        Animal::Clawd => {
+            let low = Pose { eye: Eye::Shut, dy: 1, ..sad };
+            for i in 0..19 {
+                let y = 8 - i % 6;
+                p.add(20, Pose { dx: (i == 4) as i32 - (i == 6) as i32, ..low }, vec![Air::Sigh(y)]);
+            }
+        }
         // Its orange rolls off, and it looks after it.
         Animal::Capybara => {
             p.add(10, Pose { aside: 1, tilt: 1, ..hurt }, vec![]);
@@ -652,6 +675,7 @@ pub fn brings(animal: Animal, step: i32) -> (Pose, Vec<Air>) {
     let (odd, sway) = (step % 2, [-1, 0, 1, 0][step as usize % 4]);
     let glad = Pose { mouth: Mouth::Open, left: Paw::Out, right: Paw::Out, foot: sway, wag: odd, ..HAPPY };
     let (pose, what) = match animal {
+        Animal::Clawd => (Pose { up: odd, left: Paw::Down, right: Paw::Up, ..glad }, Some((&pets::FLOWER, 15, 1 - odd))),
         // It throws its orange up for you.
         Animal::Capybara => (Pose { hop: [0, 2, 3, 4, 3, 2][step as usize % 6], tilt: sway, mouth: Mouth::Smile, ..glad }, None),
         Animal::Fox => (Pose { dx: sway, lean: sway, ..glad }, Some((&pets::FLOWER, 5, 12 - odd))),

@@ -140,6 +140,8 @@ pub fn play(animal: Animal, act: Act, from: i32, reach: i32) -> Vec<Step> {
         Act::Hive => hive,
         Act::Juggle => juggle,
         Act::Bubbles => bubbles,
+        Act::Jump => jump,
+        Act::Stroll => stroll,
     };
     game(&mut p, animal);
     p.go(0, false, |_| None);
@@ -150,6 +152,29 @@ pub fn play(animal: Animal, act: Act, from: i32, reach: i32) -> Vec<Step> {
     }
     p.add(rest.saturating_sub(rest / 2 + 26), CALM, vec![]);
     p.steps
+}
+
+/// Jumps for the fun of it, higher each time.
+fn jump(p: &mut Play, _: Animal) {
+    for high in 1..=3 {
+        p.add(14, Pose { tall: -1, eye: Eye::Shiny, ..CALM }, vec![]);
+        p.add(10, Pose { up: high, left: Paw::Up, right: Paw::Up, ..HAPPY }, vec![]);
+        p.add(14, Pose { up: high, left: Paw::Up, right: Paw::Up, ..HAPPY }, vec![Air::Spark(1, 2, 1), Air::Spark(18, 3, 2)]);
+        p.add(10, Pose { tall: -1, ..HAPPY }, vec![]);
+        p.add(20, CALM, vec![]);
+    }
+    p.wave(3);
+}
+
+/// Walks to both ends of the bar and says hi there.
+fn stroll(p: &mut Play, _: Animal) {
+    for end in [-20, 20] {
+        p.go(end, false, |_| None);
+        for i in 0..6 {
+            let left = if i % 2 == 0 { Paw::Up } else { Paw::Down };
+            p.add(12, Pose { left, ..HAPPY }, vec![]);
+        }
+    }
 }
 
 /// Sits in a tub of hot water up to its chin.

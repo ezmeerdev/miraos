@@ -60,6 +60,8 @@ pub enum Act {
     Hive,
     Juggle,
     Bubbles,
+    Jump,
+    Stroll,
 }
 
 impl Act {
@@ -77,6 +79,7 @@ impl Act {
             Animal::Penguin => &[Self::Snow, Self::Slide],
             Animal::Bear => &[Self::Honey, Self::Hive],
             Animal::Otter => &[Self::Juggle, Self::Bubbles],
+            Animal::Clawd => &[Self::Jump, Self::Stroll],
         }
     }
 
@@ -104,6 +107,8 @@ impl Act {
             Self::Hive => 13_800,
             Self::Juggle => 10_100,
             Self::Bubbles => 9_000,
+            Self::Jump => 9_200,
+            Self::Stroll => 11_800,
         })
     }
 }

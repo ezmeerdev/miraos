@@ -86,7 +86,7 @@ On a Mac with a notch there is [more to choose](macos.md#on-a-mac-with-a-notch).
 
 
 Choose one on the **Pet** page of the settings, and it moves in at the right end of the closed bar: a
-capybara, fox, owl, cat, dog, panda, pig, red panda, penguin, bear or otter. The bar gets a little wider for it, so it
+capybara, fox, owl, cat, dog, panda, pig, red panda, penguin, bear, otter or Clawd, the Claude Code mascot. The bar gets a little wider for it, so it
 never covers anything.
 
 Point at a pet there to see what it is like. **Give it a name** beside the chosen one gives it a nickname, which it also has
@@ -121,6 +121,7 @@ in its card. Each pet keeps its own, and an empty name takes it away again.
 | Penguin | Catches snowflakes | Slides on its belly |
 | Bear | Eats honey from the pot, with a bee about | Raids a hive, and the bees chase it |
 | Otter | Juggles stones | Pops soap bubbles |
+| Clawd | Jumps higher and higher | Walks to both ends of the bar and waves |
 
 Each also has its own way with everything else:
 
@@ -136,6 +137,7 @@ Each also has its own way with everything else:
 | Red panda | Stands up to look | Points up and down | Wins the cup | Covers its eyes | Is shy | On a branch |
 | Penguin | Bows | Waddles | Waves a flag | Its heart breaks | Hops from foot to foot | With a nightcap on |
 | Bear | Scratches its back | Sways | Puts on a party hat | Comforts itself with honey | Hugs you | Under a blanket |
+| Clawd | Taps its feet | Waves both arms in turn | Jumps with its arms up | Sinks down and sighs | Hops and waves | Lies on its belly |
 | Otter | Turns its shell over | Shakes rattles | Blows a horn | Breaks its shell | Shows you its shell | Floats on water |
 
 It holds still when animations are off. While **Hide when nothing is active** is on, it goes away with the bar.
