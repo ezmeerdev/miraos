@@ -1,44 +1,32 @@
-[package]
-name = "mira-island"
-version = "0.1.0"
-edition = "2024"
-description = "A tiny native media island for the top of your Windows desktop"
+[workspace]
+resolver = "2"
+members = ["crates/*"]
 
-[dependencies]
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-serde_json = "1.0.157"
-tiny-skia = "0.12"
-
-[target.'cfg(windows)'.dependencies]
-windows-future = "0.101"
-
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.101"
-features = [
-    "Media_Control",
-    "Storage_Streams",
-    "Win32_Foundation",
-    "Win32_Graphics_Gdi",
-    "Win32_Media_Audio",
-    "Win32_Media_Audio_Endpoints",
-    "Win32_System_Com",
-    "Win32_Security",
-    "Win32_System_Com_StructuredStorage",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Variant",
-    "Win32_System_Registry",
-    "Win32_System_SystemInformation",
-    "Win32_System_Threading",
-    "Win32_Globalization",
-    "Win32_UI_HiDpi",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Shell",
-    "Win32_UI_WindowsAndMessaging",
-]
+[workspace.package]
+version = "0.8.8"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/ezmeerdev/miraos"
+publish = false
 
 [profile.release]
-opt-level = "z"
+opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Drawing in software on Linux has to keep up with the screen, so what does it
+# is built for speed rather than size. Windows uses none of these.
+[profile.release.package.tiny-skia]
+opt-level = 3
+
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+
+# The devices on the island turn in 3D for two seconds, on all systems.
+[profile.release.package.mira-model]
+opt-level = 3
+
+[profile.release.package.mira-compose]
+opt-level = 3

@@ -1,53 +1,49 @@
 # Mira Island
 
-A small native "island" for the top of the screen on Windows 10 (version 1809
-or newer) and Windows 11, written in Rust.
+A small native island for the top of the screen on Windows 11, macOS and Linux,
+written in Rust.
 
-![Expanded island](docs/expanded.png)
-
-*Demo mode, captured under Wine.*
+It shows your music with a live waveform and your AI usage limits, opens when you
+point at it, and gets out of the way of your windows.
 
 ## What it does
 
-- A pill at the top of the primary screen: the clock, or the current song.
-- Hover it for album art, seek bar, previous / play / next and volume.
-- Works with any player that reports to the Windows media controls
-  (Spotify, browsers, Media Player and others).
-- The headphones button opens Windows sound settings.
-- Right-click, or the sliders button, for **Start with Windows** and **Quit**.
-- Hides while a full-screen game, video or presentation is running.
+- Music controls, synced lyrics and a volume for each app.
+- AI tool usage, sessions, questions and permission requests.
+- Calls, battery, Bluetooth and notification cards.
+- Focus timer, to-do list, plugins and a pixel pet.
+- Themes, glass, a floating or notch style, and springy animations.
 
-## Coding agents
+## Documentation
 
-The island also shows Claude Code, Codex and Antigravity sessions running on
-this PC: working, needs you, or done. Tabs switch between them.
+[User guide](docs/guide.md) · [AI tools](docs/ai-tools.md) · [Plugins](docs/plugins.md) ·
+[Calls](docs/calls.md) · [Windows](docs/windows.md) · [macOS](docs/macos.md) ·
+[Linux](docs/linux.md) · [Building](docs/building.md)
 
-Right-click and choose **Connect agents**. This copies the app to
-`%LOCALAPPDATA%\MiraIsland` and adds hooks to `~/.claude/settings.json`,
-`~/.codex/hooks.json` and `~/.gemini/config/hooks.json`. The first time, each
-existing file is saved next to it as `*.mira-backup`. **Disconnect agents**
-removes the hooks again. Then start new agent sessions; Codex asks you to trust
-the hooks first.
+## Get it on Windows
 
-The hooks store only the state, project folder name and tool name. They never
-allow or deny anything. Antigravity has no approval event, so "needs you" is
-shown for Claude and Codex only. Cloud sessions are not shown.
+Every push builds `MiraIslandSetup.exe` in GitHub Actions. Open the run and
+download `mira-island-windows-x64`. Windows may warn you, because the programs
+are not signed.
+
+If you used the first Mira Island, quit it before installing.
 
 ## Build
 
-On Windows, with [Rust](https://rustup.rs) installed:
+With [Rust](https://rustup.rs) installed:
 
 ```sh
-cargo build --release
+cargo build --release --workspace
 ```
 
-The result is `target\release\mira-island.exe`. Run it with `--demo` to try the
-interface with a made-up song.
+## Credit
 
-Every push also builds it in GitHub Actions, which fails if the executable
-reaches 10 MB or memory use reaches 50 MB, and attaches the `.exe` to the run.
+Mira Island is based on [Skylight](https://github.com/COPPSARY/skylight) 0.8.8,
+copyright (c) 2026 The Skylight authors, under the MIT License in
+[LICENSE-SKYLIGHT](LICENSE-SKYLIGHT). Keep that file with any copy you share.
+The fonts are under the SIL Open Font License, whose text is beside them in
+`crates/mira-island/assets`. "Browse plugins" uses the Skylight plugin list.
 
-## Why it is small
-
-No web view or GPU framework: shapes are drawn on the CPU with `tiny-skia`,
-text with Windows' own GDI, and the window only redraws when something changes.
+Skylight's Edgerunners, Spider-Man and Hunter x Hunter pictures are not under the
+MIT License, so they are not included. Neon, Crimson and Jade take their place,
+with pictures made for this project.

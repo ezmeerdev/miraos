@@ -1,0 +1,13 @@
+{
+  "name": "Pull requests",
+  "description": "Your pull request that changed last, and its checks",
+  "author": "Mira Island",
+  "version": "1.0",
+  "website": "https://github.com/ezmeerdev/miraos",
+  "command": {
+    "windows": ["python", "main.py"],
+    "macos": ["python3", "main.py"],
+    "linux": ["python3", "main.py"]
+  },
+  "interval": 120
+}
