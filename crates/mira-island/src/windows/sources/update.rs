@@ -96,7 +96,7 @@ mod tests {
     fn the_users_choices_are_kept() {
         assert_eq!([tasks(true, true), tasks(false, true), tasks(false, false)], ["startup,path", "path", ""]);
         let at = Path::new(r"C:\Users\a\AppData\Local\MiraIsland");
-        assert!(in_path(r"C:\x;c:\users\a\appdata\local\mira-island\;D:\y", at));
+        assert!(in_path(r"C:\x;c:\users\a\appdata\local\miraisland\;D:\y", at));
         assert!(!in_path(r"C:\x;C:\Users\a\AppData\Local\MiraIsland2", at) && !in_path("", at));
     }
 }
