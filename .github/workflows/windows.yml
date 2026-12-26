@@ -44,6 +44,9 @@ jobs:
               [System.Windows.Forms.Cursor]::Position = "$([int]($w / 2)),10"
               Start-Sleep 10
             }
+            $log = Get-Content "$env:LOCALAPPDATA\MiraIsland\window.log"
+            "$mode mode: $log" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+            if ($log -notmatch '^visible=true .*draw_error=None') { throw "the island is not on screen" }
             $p.Refresh()
             if ($p.HasExited) { throw "$mode mode exited with code $($p.ExitCode)" }
             $ws = $p.PeakWorkingSet64 / 1MB

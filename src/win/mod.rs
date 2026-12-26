@@ -22,13 +22,14 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{
-    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
+    QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
     ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 const TIMER: usize = 1;
+const WM_APP_SHOW: u32 = WM_APP + 1;
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const RUN_VALUE: PCWSTR = w!("MiraIsland");
 const MENU_AUTOSTART: usize = 1;
@@ -63,6 +64,8 @@ struct App {
     sessions_read: Instant,
     /// Whether the card was closed on the last tick.
     was_closed: bool,
+    draw_error: Option<String>,
+    last_log: String,
 }
 
 thread_local! {
@@ -92,6 +95,10 @@ pub fn run(demo: bool) -> windows::core::Result<()> {
     unsafe {
         CreateMutexW(None, false, w!("Local\\MiraIslandSingleInstance"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            // Opening the app again shows where the running one is.
+            if let Ok(other) = FindWindowW(w!("MiraIsland"), None) {
+                PostMessageW(Some(other), WM_APP_SHOW, WPARAM(0), LPARAM(0))?;
+            }
             return Ok(());
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -154,6 +161,8 @@ pub fn run(demo: bool) -> windows::core::Result<()> {
             sessions: if demo { demo_sessions() } else { Vec::new() },
             sessions_read: now - Duration::from_secs(1),
             was_closed: true,
+            draw_error: None,
+            last_log: String::new(),
         };
         app.layout(hwnd, GetDpiForWindow(hwnd))?;
         app.tick(hwnd);
@@ -166,6 +175,33 @@ pub fn run(demo: bool) -> windows::core::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether the window in front covers the whole primary screen. A maximised
+/// window or the desktop itself does not count.
+fn foreground_is_full_screen() -> bool {
+    // SAFETY: the handle is only queried, and the buffers are sized by slices.
+    unsafe {
+        let front = GetForegroundWindow();
+        if front.is_invalid() || IsZoomed(front).as_bool() {
+            return false;
+        }
+        let mut name = [0u16; 32];
+        let n = GetClassNameW(front, &mut name).max(0) as usize;
+        let class = String::from_utf16_lossy(&name[..n]);
+        if matches!(
+            class.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "MiraIsland"
+        ) {
+            return false;
+        }
+        let mut r = RECT::default();
+        GetWindowRect(front, &mut r).is_ok()
+            && r.left <= 0
+            && r.top <= 0
+            && r.right >= GetSystemMetrics(SM_CXSCREEN)
+            && r.bottom >= GetSystemMetrics(SM_CYSCREEN)
+    }
 }
 
 fn demo_sessions() -> Vec<Session> {
@@ -303,6 +339,37 @@ impl App {
         }
     }
 
+    /// Writes what Windows thinks of our window, for "it does not show" reports.
+    fn log(&mut self, hwnd: HWND, notifications: i32) {
+        let mut r = RECT::default();
+        // SAFETY: valid window handle and out pointer.
+        let (visible, screen) = unsafe {
+            let _ = GetWindowRect(hwnd, &mut r);
+            let screen = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            (IsWindowVisible(hwnd).as_bool(), screen)
+        };
+        let line = format!(
+            "visible={visible} hidden_for_full_screen={} notification_state={notifications} \
+             window={},{},{},{} screen={}x{} scale={} draw_error={:?}\n",
+            self.hidden,
+            r.left,
+            r.top,
+            r.right,
+            r.bottom,
+            screen.0,
+            screen.1,
+            self.scale,
+            self.draw_error,
+        );
+        if line != self.last_log
+            && let Some(dir) = agents::status_dir().and_then(|d| Some(d.parent()?.to_path_buf()))
+        {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join("window.log"), &line);
+            self.last_log = line;
+        }
+    }
+
     /// Advances the animation, redraws if anything visible changed and picks
     /// the next timer interval: fast only while something is moving.
     fn tick(&mut self, hwnd: HWND) {
@@ -314,13 +381,16 @@ impl App {
         // Stay out of the way of full screen games, videos and presentations.
         if self.ticks.is_multiple_of(10) {
             // SAFETY: no preconditions.
-            let full = unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| {
-                s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE
-            });
+            let notifications = unsafe { SHQueryUserNotificationState() }.map_or(0, |s| s.0);
+            // QUNS_BUSY is not used: some PCs report it with nothing full screen.
+            let full = notifications == QUNS_RUNNING_D3D_FULL_SCREEN.0
+                || notifications == QUNS_PRESENTATION_MODE.0
+                || foreground_is_full_screen();
             // SAFETY: valid window handle.
             unsafe {
                 if full != self.hidden {
                     self.hidden = full;
+                    self.last_drawn.clear();
                     let _ = ShowWindow(hwnd, if full { SW_HIDE } else { SW_SHOWNOACTIVATE });
                 }
                 if !full {
@@ -328,6 +398,7 @@ impl App {
                     let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
                 }
             }
+            self.log(hwnd, notifications);
         }
 
         if !self.demo && now - self.sessions_read >= Duration::from_millis(400) {
@@ -455,7 +526,7 @@ impl App {
         // SAFETY: all pointers refer to locals that outlive the call. Fully
         // transparent pixels pass clicks through to the windows below.
         unsafe {
-            let _ = UpdateLayeredWindow(
+            let result = UpdateLayeredWindow(
                 hwnd,
                 None,
                 Some(&self.origin),
@@ -466,6 +537,11 @@ impl App {
                 Some(&blend),
                 ULW_ALPHA,
             );
+            // Try again on the next tick if Windows refused the picture.
+            self.draw_error = result.err().map(|e| e.to_string());
+            if self.draw_error.is_some() {
+                self.last_drawn.clear();
+            }
         }
     }
 }
@@ -631,6 +707,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
     match msg {
         WM_TIMER => {
             with_app(|a| a.tick(hwnd));
+        }
+        WM_APP_SHOW => {
+            with_app(|a| {
+                a.keep_open_until = Instant::now() + Duration::from_secs(5);
+                a.tick(hwnd);
+            });
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_LBUTTONDOWN => {
