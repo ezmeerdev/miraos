@@ -34,7 +34,7 @@ Click **Open the plugins folder**, put the folder of the plugin in it, then come
 
 | System | Plugins folder |
 |---|---|
-| Windows | `%APPDATA%\Mira Island\plugins` |
+| Windows | `%APPDATA%\MiraIsland\plugins` |
 | macOS | `~/Library/Application Support/MiraIsland/plugins` |
 | Linux | `~/.config/Mira Island/plugins` |
 
