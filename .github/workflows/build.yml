@@ -20,6 +20,35 @@ jobs:
         run: choco install innosetup -y --no-progress
       - name: Build and pack
         run: ./packaging/windows/package.ps1
+      - name: Install it, start it and take a picture
+        shell: powershell
+        run: |
+          $setup = Start-Process target\MiraIslandSetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { throw "setup ended with $($setup.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $middle = [int]($screen.Width / 2)
+          [System.Windows.Forms.Cursor]::Position = "$middle,500"
+          $island = Start-Process "$env:LOCALAPPDATA\MiraIsland\mira-island.exe" -PassThru
+          function Shot($name) {
+            $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+            $picture.Save("$pwd\target\$name.png")
+          }
+          Start-Sleep 15
+          Shot closed
+          [System.Windows.Forms.Cursor]::Position = "$middle,8"
+          Start-Sleep 5
+          Shot open
+          $island.Refresh()
+          if ($island.HasExited) { throw "Mira Island stopped with $($island.ExitCode)" }
+          "Running, private memory $([int]($island.PrivateMemorySize64 / 1MB)) MB"
+          Stop-Process -Id $island.Id
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: target/*.png
       - uses: actions/upload-artifact@v4
         with:
           name: mira-island-windows-x64
@@ -27,3 +56,29 @@ jobs:
             target/MiraIslandSetup.exe
             target/mira-island.zip
           if-no-files-found: error
+
+  release:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/claude/friendly-wozniak-tx9ss5'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mira-island-windows-x64
+          path: out
+      - name: Publish this version, once
+        run: |
+          version=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if gh release view "$version" >/dev/null 2>&1; then exit 0; fi
+          (cd out && sha256sum MiraIslandSetup.exe mira-island.zip > SHA256SUMS.txt)
+          gh release create "$version" out/MiraIslandSetup.exe out/mira-island.zip out/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Mira Island ${version#v}" --latest \
+            --notes "For Windows 11. Download MiraIslandSetup.exe and open it. The programs are not signed, so Windows may warn you. Based on Skylight (MIT License)."

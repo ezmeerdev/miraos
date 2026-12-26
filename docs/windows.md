@@ -40,12 +40,6 @@ stay. **Later** puts it off until the next day. Nothing is installed without you
 
 You can also start it yourself, or turn the daily look off, under **General** in the settings.
 
-Versions up to 0.8.7 cannot do this. Install the newer version once the same way as the first time,
-which also works for any later version. Your settings stay.
-
-Mira Island was called Dynamic Islet before. Installing it replaces that version and keeps your
-settings. The command for builds and tests is now `sky`.
-
 ## Open at sign-in
 
 It does, unless you turn off **Start with Windows** in the settings, under **General**. With the scripts,
@@ -62,8 +56,8 @@ Either way, what it added to other tools' settings goes too.
 
 | What | Where |
 |---|---|
-| Programs | `%LOCALAPPDATA%\Mira Island` |
-| Settings | `%APPDATA%\Mira Island\settings.txt` |
+| Programs | `%LOCALAPPDATA%\MiraIsland` |
+| Settings | `%APPDATA%\MiraIsland\settings.txt` |
 
 ## Problems
 

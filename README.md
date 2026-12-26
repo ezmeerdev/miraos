@@ -20,11 +20,16 @@ point at it, and gets out of the way of your windows.
 [Calls](docs/calls.md) · [Windows](docs/windows.md) · [macOS](docs/macos.md) ·
 [Linux](docs/linux.md) · [Building](docs/building.md)
 
-## Get it on Windows
+## Download for Windows
 
-Every push builds `MiraIslandSetup.exe` in GitHub Actions. Open the run and
-download `mira-island-windows-x64`. Windows may warn you, because the programs
-are not signed.
+**[Download MiraIslandSetup.exe](https://github.com/ezmeerdev/miraos/releases/latest/download/MiraIslandSetup.exe)**
+and open it. It needs Windows 11, 64-bit. No administrator rights.
+
+Windows may warn you, because the programs are not signed. Choose **More info**,
+then **Run anyway**.
+
+[All downloads](https://github.com/ezmeerdev/miraos/releases) ·
+[Install, update and remove](docs/windows.md) · [How to use it](docs/guide.md)
 
 If you used the first Mira Island, quit it before installing.
 

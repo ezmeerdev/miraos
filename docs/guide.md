@@ -2,6 +2,7 @@
 
 [← Back to the README](../README.md) · [AI tools](ai-tools.md) · [Calls](calls.md) · [Windows](windows.md) · [macOS](macos.md) · [Linux](linux.md)
 
+- [Get it](#get-it)
 - [Use](#use)
 - [Look](#look)
 - [Pet](#pet)
@@ -17,6 +18,13 @@
 - [Builds and tests](#builds-and-tests)
 - [Shortcuts](#shortcuts)
 - [Settings](#settings)
+
+## Get it
+
+On Windows 11, download
+[MiraIslandSetup.exe](https://github.com/ezmeerdev/miraos/releases/latest/download/MiraIslandSetup.exe)
+and open it. If Windows warns you, choose **More info**, then **Run anyway**.
+[More about installing](windows.md#install).
 
 ## Use
 
