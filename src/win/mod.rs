@@ -4,12 +4,13 @@ mod media;
 mod surface;
 mod text;
 
+use crate::agents::{self, Agent, Session, State};
 use crate::model::{Command, Snapshot, Track};
-use crate::ui::{self, CANVAS_H, CANVAS_W, Frame, Hit, Island};
+use crate::ui::{self, CANVAS_H, CANVAS_W, Frame, Hit, Island, Tab};
 use std::cell::RefCell;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use surface::Surface;
 use tiny_skia::Pixmap;
 use windows::Win32::Foundation::*;
@@ -32,6 +33,8 @@ const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const RUN_VALUE: PCWSTR = w!("MiraIsland");
 const MENU_AUTOSTART: usize = 1;
 const MENU_QUIT: usize = 2;
+const MENU_CONNECT: usize = 3;
+const MENU_DISCONNECT: usize = 4;
 
 struct App {
     state: Arc<Mutex<Snapshot>>,
@@ -55,6 +58,11 @@ struct App {
     interval: u32,
     ticks: u32,
     demo: bool,
+    tab: Tab,
+    sessions: Vec<Session>,
+    sessions_read: Instant,
+    /// Whether the card was closed on the last tick.
+    was_closed: bool,
 }
 
 thread_local! {
@@ -142,6 +150,10 @@ pub fn run(demo: bool) -> windows::core::Result<()> {
             interval: 0,
             ticks: 0,
             demo,
+            tab: Tab::default(),
+            sessions: if demo { demo_sessions() } else { Vec::new() },
+            sessions_read: now - Duration::from_secs(1),
+            was_closed: true,
         };
         app.layout(hwnd, GetDpiForWindow(hwnd))?;
         app.tick(hwnd);
@@ -154,6 +166,27 @@ pub fn run(demo: bool) -> windows::core::Result<()> {
         }
     }
     Ok(())
+}
+
+fn demo_sessions() -> Vec<Session> {
+    let make = |agent, state, project: &str, tool: &str| Session {
+        agent,
+        state,
+        project: project.into(),
+        tool: tool.into(),
+        age: 2,
+    };
+    vec![
+        make(Agent::Codex, State::Waiting, "billing-api", ""),
+        make(Agent::Claude, State::Working, "miraos", "Bash"),
+        make(Agent::Claude, State::Done, "website", ""),
+        make(
+            Agent::Antigravity,
+            State::Working,
+            "shop-app",
+            "run_command",
+        ),
+    ]
 }
 
 fn demo_snapshot() -> Snapshot {
@@ -297,9 +330,17 @@ impl App {
             }
         }
 
+        if !self.demo && now - self.sessions_read >= Duration::from_millis(400) {
+            self.sessions_read = now;
+            if let Some(dir) = agents::status_dir() {
+                self.sessions = agents::load(&dir, SystemTime::now());
+            }
+        }
+
         let snap = self.snapshot();
         let (px, py) = self.pointer();
-        let over = Island::new(self.open, snap.track.is_some()).contains(px, py);
+        let busy = snap.track.is_some() || ui::headline(&self.sessions).is_some();
+        let over = Island::new(self.open, busy).contains(px, py);
         if over {
             self.keep_open_until = now + Duration::from_millis(250);
         }
@@ -308,6 +349,15 @@ impl App {
         } else {
             0.0
         };
+
+        // Open on the agent that is waiting for an answer.
+        if target > 0.0
+            && self.was_closed
+            && let Some(s) = self.sessions.iter().find(|s| s.state == State::Waiting)
+        {
+            self.tab = Tab::Agent(s.agent);
+        }
+        self.was_closed = target == 0.0;
 
         // Slightly under-damped spring.
         self.velocity += ((target - self.open) * 320.0 - self.velocity * 30.0) * dt;
@@ -322,7 +372,7 @@ impl App {
         let playing = snap.track.as_ref().is_some_and(|t| t.playing);
         let interval = if !settled || self.dragging.is_some() {
             15
-        } else if playing && !self.hidden {
+        } else if (playing || ui::headline(&self.sessions).is_some()) && !self.hidden {
             66
         } else {
             120
@@ -342,6 +392,14 @@ impl App {
     fn draw(&mut self, hwnd: HWND, snap: &Snapshot) {
         let time = self.started.elapsed().as_secs_f32();
         let clock = clock();
+        let animating = ui::headline(&self.sessions).is_some()
+            || (self.open > 0.0 && matches!(self.tab, Tab::Agent(_)));
+        let agents = format!(
+            "{:?}{:?}{:.1}",
+            self.tab,
+            self.sessions,
+            if animating { time } else { 0.0 }
+        );
         // Everything that can change a pixel.
         let key = match &snap.track {
             Some(t) => format!(
@@ -360,6 +418,7 @@ impl App {
             ),
             None => format!("{:.3}|{clock}|{:?}|{}", self.open, snap.volume, snap.muted),
         };
+        let key = key + &agents;
         if key == self.last_drawn {
             return;
         }
@@ -370,6 +429,8 @@ impl App {
             open: self.open,
             time,
             clock: &clock,
+            tab: self.tab,
+            sessions: &self.sessions,
         };
         ui::render(&mut self.pixmap, self.scale, &frame, &mut self.text);
         // tiny-skia is premultiplied RGBA, Windows wants premultiplied BGRA.
@@ -485,6 +546,47 @@ fn set_autostart(on: bool) {
     }
 }
 
+/// Copies the app somewhere stable, so the hooks keep working if the
+/// download is moved or deleted.
+fn installed_copy() -> std::io::Result<String> {
+    let missing = || std::io::Error::other("LOCALAPPDATA is not set");
+    let current = std::env::current_exe()?;
+    let dir = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or_else(missing)?)
+        .join("MiraIsland");
+    let target = dir.join("mira-island.exe");
+    if current != target {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::copy(&current, &target)?;
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
+/// Edits the agents' hook settings. Only ever run from the menu.
+fn connect_agents(on: bool) {
+    let Some(home) = std::env::var_os("USERPROFILE") else {
+        return;
+    };
+    let exe = match on.then(installed_copy).transpose() {
+        Ok(exe) => exe,
+        Err(e) => return fatal(&format!("Could not install a copy of Mira Island: {e}")),
+    };
+    let mut report = agents::connect(std::path::Path::new(&home), exe.as_deref());
+    if on {
+        report +=
+            "\nStart a new session in each agent. Codex also asks you to trust the new hooks.";
+    }
+    let wide: Vec<u16> = report.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: `wide` is NUL terminated and outlives the call.
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(wide.as_ptr()),
+            w!("Mira Island"),
+            MB_OK | MB_TOPMOST,
+        );
+    }
+}
+
 /// Must be called without the app borrowed: the menu runs its own message loop.
 fn show_menu(hwnd: HWND) {
     // SAFETY: the menu is created, shown and destroyed here.
@@ -498,6 +600,8 @@ fn show_menu(hwnd: HWND) {
             MENU_AUTOSTART,
             w!("Start with Windows"),
         );
+        let _ = AppendMenuW(menu, MF_STRING, MENU_CONNECT, w!("Connect agents"));
+        let _ = AppendMenuW(menu, MF_STRING, MENU_DISCONNECT, w!("Disconnect agents"));
         let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit Mira Island"));
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
@@ -508,6 +612,8 @@ fn show_menu(hwnd: HWND) {
         let _ = DestroyMenu(menu);
         match choice {
             MENU_AUTOSTART => set_autostart(!enabled),
+            MENU_CONNECT => connect_agents(true),
+            MENU_DISCONNECT => connect_agents(false),
             MENU_QUIT => {
                 let _ = DestroyWindow(hwnd);
             }
@@ -534,7 +640,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                 if a.open < 0.9 {
                     return None;
                 }
-                let hit = ui::hit(x, y, &snap)?;
+                let hit = ui::hit(x, y, &snap, a.tab)?;
                 match hit {
                     Hit::PlayPause => a.send(Command::PlayPause),
                     Hit::Previous => a.send(Command::Previous),
@@ -548,6 +654,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                             SetCapture(hwnd);
                         }
                     }
+                    Hit::Tab(t) => a.tab = t,
                     Hit::Output | Hit::Settings => {}
                 }
                 a.tick(hwnd);

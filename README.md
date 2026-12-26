@@ -17,6 +17,22 @@ or newer) and Windows 11, written in Rust.
 - Right-click, or the sliders button, for **Start with Windows** and **Quit**.
 - Hides while a full-screen game, video or presentation is running.
 
+## Coding agents
+
+The island also shows Claude Code, Codex and Antigravity sessions running on
+this PC: working, needs you, or done. Tabs switch between them.
+
+Right-click and choose **Connect agents**. This copies the app to
+`%LOCALAPPDATA%\MiraIsland` and adds hooks to `~/.claude/settings.json`,
+`~/.codex/hooks.json` and `~/.gemini/config/hooks.json`. The first time, each
+existing file is saved next to it as `*.mira-backup`. **Disconnect agents**
+removes the hooks again. Then start new agent sessions; Codex asks you to trust
+the hooks first.
+
+The hooks store only the state, project folder name and tool name. They never
+allow or deny anything. Antigravity has no approval event, so "needs you" is
+shown for Claude and Codex only. Cloud sessions are not shown.
+
 ## Build
 
 On Windows, with [Rust](https://rustup.rs) installed:

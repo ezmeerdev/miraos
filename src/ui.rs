@@ -1,12 +1,15 @@
 //! Layout, drawing and hit testing. All coordinates are in 96-DPI units.
 
+use crate::agents::{AGENTS, Agent, Session, State};
 use crate::model::{Snapshot, format_time};
 use tiny_skia::*;
 
 pub const CANVAS_W: f32 = 400.0;
-pub const CANVAS_H: f32 = 204.0;
+pub const CANVAS_H: f32 = 236.0;
 const TOP: f32 = 6.0;
-const EXPANDED: (f32, f32) = (368.0, 188.0);
+const EXPANDED: (f32, f32) = (368.0, 218.0);
+/// Height of the tab strip; the panels below are laid out under it.
+const TABS_H: f32 = 30.0;
 const IDLE: (f32, f32) = (118.0, 32.0);
 const PLAYING: (f32, f32) = (224.0, 34.0);
 
@@ -47,7 +50,24 @@ pub enum Hit {
     Mute,
     Output,
     Settings,
+    Tab(Tab),
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Tab {
+    #[default]
+    Music,
+    Agent(Agent),
+}
+
+const TABS: [Tab; 4] = [
+    Tab::Music,
+    Tab::Agent(AGENTS[0]),
+    Tab::Agent(AGENTS[1]),
+    Tab::Agent(AGENTS[2]),
+];
+const TAB_X: f32 = 28.0;
+const TAB_W: f32 = 86.0;
 
 #[derive(Clone, Copy)]
 pub struct Island {
@@ -97,7 +117,18 @@ pub fn drag(hit: Hit, x: f32) -> Hit {
 }
 
 /// What is under the pointer in the fully expanded card.
-pub fn hit(x: f32, y: f32, snap: &Snapshot) -> Option<Hit> {
+pub fn hit(x: f32, y: f32, snap: &Snapshot, tab: Tab) -> Option<Hit> {
+    if (12.0..36.0).contains(&y) {
+        let i = ((x - TAB_X) / TAB_W).floor();
+        return (0.0..TABS.len() as f32)
+            .contains(&i)
+            .then(|| Hit::Tab(TABS[i as usize]));
+    }
+    if tab != Tab::Music {
+        return ((x - 350.0).abs() <= 18.0 && (y - TABS_H - 174.0).abs() <= 15.0)
+            .then_some(Hit::Settings);
+    }
+    let y = y - TABS_H;
     let near = |cx: f32, cy: f32| (x - cx).abs() <= 18.0 && (y - cy).abs() <= 15.0;
     let on_bar =
         |(a, b): (f32, f32), cy: f32| x >= a - 6.0 && x <= b + 6.0 && (y - cy).abs() <= 9.0;
@@ -138,12 +169,72 @@ pub struct Frame<'a> {
     /// Seconds since start, drives the equaliser.
     pub time: f32,
     pub clock: &'a str,
+    pub tab: Tab,
+    pub sessions: &'a [Session],
+}
+
+/// The session worth showing in the closed pill, if any.
+pub fn headline(sessions: &[Session]) -> Option<&Session> {
+    sessions.iter().find(|s| match s.state {
+        State::Waiting | State::Working => true,
+        State::Done => s.age < 8,
+        State::Idle => false,
+    })
+}
+
+fn agent_color(a: Agent) -> [u8; 4] {
+    match a {
+        Agent::Claude => [240, 150, 90, 255],
+        Agent::Codex => [80, 200, 170, 255],
+        Agent::Antigravity => [130, 150, 255, 255],
+    }
+}
+
+/// Our own little creatures, one per agent. `#` is body, `o` an eye.
+fn sprite(a: Agent) -> [&'static str; 8] {
+    match a {
+        // A round cat-like blob with two ears.
+        Agent::Claude => [
+            ".#......#.",
+            ".##....##.",
+            ".########.",
+            "##o####o##",
+            "##########",
+            "##########",
+            ".########.",
+            "..#....#..",
+        ],
+        // A boxy robot with an antenna.
+        Agent::Codex => [
+            "....##....",
+            "....#.....",
+            ".########.",
+            ".#o####o#.",
+            ".########.",
+            "###....###",
+            ".########.",
+            ".##....##.",
+        ],
+        // A floating jellyfish.
+        Agent::Antigravity => [
+            "...####...",
+            ".########.",
+            "##########",
+            "##o####o##",
+            "##########",
+            ".#.#..#.#.",
+            ".#.#..#.#.",
+            "#...##...#",
+        ],
+    }
 }
 
 struct Painter<'a> {
     pm: &'a mut Pixmap,
     scale: f32,
     text: &'a mut dyn Text,
+    /// Extra vertical offset applied to everything drawn.
+    dy: f32,
 }
 
 fn paint(c: [u8; 4], alpha: f32) -> Paint<'static> {
@@ -172,7 +263,7 @@ fn round_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
 
 impl Painter<'_> {
     fn ts(&self) -> Transform {
-        Transform::from_scale(self.scale, self.scale)
+        Transform::from_row(self.scale, 0.0, 0.0, self.scale, 0.0, self.dy * self.scale)
     }
 
     fn fill(&mut self, path: Option<Path>, c: [u8; 4], a: f32) {
@@ -231,7 +322,8 @@ impl Painter<'_> {
             color,
             align,
         };
-        self.text.draw(self.pm, s, x * k, y * k, w * k, style);
+        self.text
+            .draw(self.pm, s, x * k, (y + self.dy) * k, w * k, style);
     }
 
     fn art(&mut self, art: Option<&Pixmap>, x: f32, y: f32, side: f32, r: f32, a: f32) {
@@ -301,8 +393,179 @@ impl Painter<'_> {
         }
     }
 
+    /// Draws the creature with its top left at `x`, `y`; `px` is one pixel.
+    #[allow(clippy::too_many_arguments)]
+    fn mascot(&mut self, who: Agent, state: State, x: f32, y: f32, px: f32, time: f32, a: f32) {
+        let color = if state == State::Idle {
+            DIM
+        } else {
+            agent_color(who)
+        };
+        let lift = match state {
+            State::Working => (time * 7.0).sin().abs() * -1.6 * px,
+            State::Waiting => (time * 3.0).sin() * 0.6 * px,
+            _ => 0.0,
+        };
+        let blink = time % 3.3 < 0.15 || state == State::Idle;
+        for (row, line) in sprite(who).iter().enumerate() {
+            for (col, c) in line.bytes().enumerate() {
+                let (cx, cy) = (x + col as f32 * px, y + row as f32 * px + lift);
+                match c {
+                    b'#' => self.rect(cx, cy, px * 1.04, px * 1.04, 0.0, color, a),
+                    b'o' if !blink => self.rect(cx, cy, px * 1.04, px * 1.04, 0.0, WHITE, a),
+                    b'o' => self.rect(cx, cy, px * 1.04, px * 1.04, 0.0, color, a),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn tabs(&mut self, f: &Frame, a: f32) {
+        for (i, tab) in TABS.into_iter().enumerate() {
+            let x = TAB_X + i as f32 * TAB_W;
+            let selected = tab == f.tab;
+            if selected {
+                self.rect(x + 2.0, 14.0, TAB_W - 4.0, 21.0, 10.5, TRACK_BG, a);
+            }
+            let (name, busiest) = match tab {
+                Tab::Music => ("Music", None),
+                Tab::Agent(who) => (who.name(), f.sessions.iter().find(|s| s.agent == who)),
+            };
+            let color = if selected { WHITE } else { DIM };
+            self.label(
+                name,
+                x + 4.0,
+                24.5,
+                TAB_W - 8.0,
+                11.0,
+                true,
+                color,
+                Align::Center,
+                a,
+            );
+            if let Some(s) = busiest.filter(|s| s.state >= State::Working) {
+                let dot = if s.state == State::Waiting {
+                    ACCENT
+                } else {
+                    agent_color(s.agent)
+                };
+                self.fill(PathBuilder::from_circle(x + 7.0, 24.5, 2.4), dot, a);
+            }
+        }
+    }
+
+    fn agent_panel(&mut self, f: &Frame, who: Agent, a: f32) {
+        let mine: Vec<&Session> = f.sessions.iter().filter(|s| s.agent == who).collect();
+        let state = mine.first().map_or(State::Idle, |s| s.state);
+        self.mascot(who, state, 34.0, 76.0, 5.6, f.time, a);
+        if mine.is_empty() {
+            self.label(
+                "No sessions yet",
+                112.0,
+                90.0,
+                250.0,
+                14.0,
+                true,
+                WHITE,
+                Align::Left,
+                a,
+            );
+            self.label(
+                "Right-click, then Connect agents",
+                112.0,
+                110.0,
+                250.0,
+                11.5,
+                false,
+                DIM,
+                Align::Left,
+                a,
+            );
+        }
+        for (i, s) in mine.iter().take(3).enumerate() {
+            let y = 62.0 + i as f32 * 42.0;
+            let project = if s.project.is_empty() {
+                who.name()
+            } else {
+                &s.project
+            };
+            self.label(project, 112.0, y, 250.0, 13.5, true, WHITE, Align::Left, a);
+            let detail = if s.state == State::Working && !s.tool.is_empty() {
+                format!("{} \u{b7} {}", s.state.label(), s.tool)
+            } else {
+                s.state.label().to_string()
+            };
+            let color = match s.state {
+                State::Waiting => ACCENT,
+                State::Working => agent_color(who),
+                _ => DIM,
+            };
+            self.label(
+                &detail,
+                112.0,
+                y + 17.0,
+                250.0,
+                11.5,
+                false,
+                color,
+                Align::Left,
+                a,
+            );
+        }
+        if mine.len() > 3 {
+            let more = format!("+{} more", mine.len() - 3);
+            self.label(&more, 112.0, 204.0, 120.0, 11.0, false, DIM, Align::Left, a);
+        }
+        self.sliders(TABS_H, a);
+    }
+
+    fn sliders(&mut self, dy: f32, a: f32) {
+        for (i, knob) in [354.0, 346.0, 352.0].into_iter().enumerate() {
+            let y = dy + 169.0 + i as f32 * 5.0;
+            self.rect(342.0, y - 0.8, 16.0, 1.6, 0.8, DIM, a);
+            self.fill(PathBuilder::from_circle(knob, y, 2.2), DIM, a);
+        }
+    }
+
     fn collapsed(&mut self, f: &Frame, isl: Island, a: f32) {
         let cy = isl.y + isl.h / 2.0;
+        if let Some(s) = headline(f.sessions) {
+            self.mascot(s.agent, s.state, isl.x + 12.0, cy - 8.0, 2.0, f.time, a);
+            let project = if s.project.is_empty() {
+                s.agent.name()
+            } else {
+                &s.project
+            };
+            self.label(
+                project,
+                isl.x + 40.0,
+                cy,
+                isl.w - 120.0,
+                12.0,
+                true,
+                WHITE,
+                Align::Left,
+                a,
+            );
+            let color = if s.state == State::Waiting {
+                ACCENT
+            } else {
+                agent_color(s.agent)
+            };
+            let right = isl.x + isl.w - 82.0;
+            self.label(
+                s.state.label(),
+                right,
+                cy,
+                68.0,
+                11.0,
+                true,
+                color,
+                Align::Right,
+                a,
+            );
+            return;
+        }
         match &f.snap.track {
             Some(t) => {
                 self.art(t.art.as_deref(), isl.x + 7.0, cy - 11.0, 22.0, 6.0, a);
@@ -334,6 +597,17 @@ impl Painter<'_> {
     }
 
     fn expanded(&mut self, f: &Frame, a: f32) {
+        self.tabs(f, a);
+        if let Tab::Agent(who) = f.tab {
+            return self.agent_panel(f, who, a);
+        }
+        // The music layout is shifted down to make room for the tabs.
+        self.dy = TABS_H;
+        self.music(f, a);
+        self.dy = 0.0;
+    }
+
+    fn music(&mut self, f: &Frame, a: f32) {
         match &f.snap.track {
             Some(t) => {
                 self.art(t.art.as_deref(), 32.0, 20.0, 48.0, 10.0, a);
@@ -474,19 +748,20 @@ impl Painter<'_> {
         self.rect(342.0, y, 4.0, 7.0, 1.5, DIM, a);
         self.rect(354.0, y, 4.0, 7.0, 1.5, DIM, a);
 
-        // Sliders: settings.
-        for (i, knob) in [354.0, 346.0, 352.0].into_iter().enumerate() {
-            let y = 169.0 + i as f32 * 5.0;
-            self.rect(342.0, y - 0.8, 16.0, 1.6, 0.8, DIM, a);
-            self.fill(PathBuilder::from_circle(knob, y, 2.2), DIM, a);
-        }
+        self.sliders(0.0, a);
     }
 }
 
 pub fn render(pm: &mut Pixmap, scale: f32, f: &Frame, text: &mut dyn Text) {
     pm.fill(Color::TRANSPARENT);
-    let isl = Island::new(f.open, f.snap.track.is_some());
-    let mut p = Painter { pm, scale, text };
+    let busy = f.snap.track.is_some() || headline(f.sessions).is_some();
+    let isl = Island::new(f.open, busy);
+    let mut p = Painter {
+        pm,
+        scale,
+        text,
+        dy: 0.0,
+    };
     let radius = 17.0 + 13.0 * f.open.clamp(0.0, 1.0);
     p.rect(isl.x, isl.y, isl.w, isl.h, radius, [10, 10, 12, 255], 1.0);
     // Cross-fade: the pill fades out before the card fades in.
@@ -529,10 +804,17 @@ mod tests {
     #[test]
     fn hit_targets() {
         let s = snap();
-        assert_eq!(hit(200.0, CONTROLS_Y, &s), Some(Hit::PlayPause));
-        assert_eq!(hit(200.0, SEEK_Y, &s), Some(Hit::Seek(0.5)));
-        assert_eq!(hit(318.0, VOL_Y, &s), Some(Hit::Volume(1.0)));
-        assert_eq!(hit(200.0, CONTROLS_Y, &Snapshot::default()), None);
+        let m = Tab::Music;
+        assert_eq!(hit(200.0, CONTROLS_Y + TABS_H, &s, m), Some(Hit::PlayPause));
+        assert_eq!(hit(200.0, SEEK_Y + TABS_H, &s, m), Some(Hit::Seek(0.5)));
+        assert_eq!(hit(318.0, VOL_Y + TABS_H, &s, m), Some(Hit::Volume(1.0)));
+        assert_eq!(
+            hit(200.0, CONTROLS_Y + TABS_H, &Snapshot::default(), m),
+            None
+        );
+        let codex = Tab::Agent(Agent::Codex);
+        assert_eq!(hit(TAB_X + TAB_W * 2.5, 24.0, &s, m), Some(Hit::Tab(codex)));
+        assert_eq!(hit(200.0, CONTROLS_Y + TABS_H, &s, codex), None);
         assert_eq!(drag(Hit::Volume(0.0), -50.0), Hit::Volume(0.0));
     }
 
@@ -541,14 +823,23 @@ mod tests {
         let mut pm = Pixmap::new(CANVAS_W as u32, CANVAS_H as u32).unwrap();
         for s in [snap(), Snapshot::default()] {
             for open in [0.0, 0.5, 1.0] {
+                let sessions = [Session {
+                    agent: Agent::Claude,
+                    state: State::Working,
+                    project: "p".into(),
+                    tool: "Bash".into(),
+                    age: 1,
+                }];
                 let f = Frame {
                     snap: &s,
                     open,
                     time: 1.0,
                     clock: "9:41",
+                    tab: Tab::Agent(Agent::Claude),
+                    sessions: &sessions,
                 };
                 render(&mut pm, 1.0, &f, &mut NoText);
-                let isl = Island::new(open, s.track.is_some());
+                let isl = Island::new(open, true);
                 assert!(isl.x >= 0.0 && isl.y + isl.h <= CANVAS_H);
                 assert_eq!(pm.pixel(0, 0).unwrap().alpha(), 0);
                 assert_eq!(pm.pixel(200, 10).unwrap().alpha(), 255);

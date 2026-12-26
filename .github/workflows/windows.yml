@@ -16,6 +16,15 @@ jobs:
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test
       - run: cargo build --release
+      - name: Check that an agent hook records a session
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\hooktest"
+          $reply = '{"session_id":"ci","cwd":"C:\\work\\demo","tool_name":"Bash"}' | & target/release/mira-island.exe hook claude working | Out-String
+          $file = "$env:LOCALAPPDATA\MiraIsland\agents\claude-ci.status"
+          if (-not (Test-Path $file)) { throw "no status file" }
+          Get-Content $file
+          if ($reply.Trim() -ne "{}") { throw "unexpected reply: $reply" }
       - name: Check the size and memory limits
         shell: pwsh
         run: |
